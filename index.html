@@ -122,9 +122,12 @@
   <div class="stack">
     <button class="big" id="btnConnect">Connect device</button>
   </div>
+  <p class="note" style="text-align:center;margin-top:8px">Device missing? <a href="#" id="lnkShowAll">Show all Bluetooth devices</a></p>
   <div id="devList"></div>
   <p class="note">Tap <b>Connect device</b> once for each device (trainer, heart rate, cadence sensor) and pick it
     from the list. Pedal first so the T100 wakes up, and close Zwift and the Magene app.
+    <b>Garmin Forerunner 255:</b> hold <b>UP</b> → <b>Health &amp; Wellness</b> → <b>Wrist Heart Rate</b> →
+    <b>Broadcast Heart Rate</b> → press <b>START</b>, then connect it here. Press <b>STOP</b> on the watch when you're done.
     <b>Fitbit Air:</b> turn on Google Health → Fitbit Air → <b>Share heart rate</b> → <b>Always visible</b>.</p>
 </section>
 
@@ -242,18 +245,25 @@ function showBanner(msg, err = false) {
   }
 }
 
-async function connectSensor() {
+// Only list bike sensors and watches: anything that advertises power, trainer, cadence or heart rate,
+// plus watches/trainers known by name (some don't advertise the service until connected).
+const DEVICE_FILTERS = [
+  { services: [SVC.cps] }, { services: [SVC.ftms] }, { services: [SVC.csc] }, { services: [SVC.hr] },
+  ...['Forerunner', 'FR255', 'Garmin', 'Fitbit', 'Google', 'Magene', 'MAGENE', 'T100'].map(namePrefix => ({ namePrefix })),
+];
+async function connectSensor(showAll = false) {
   if (!navigator.bluetooth) {
     showBanner('This browser can\'t use Bluetooth. On iPhone, open this page in the free "Bluefy" app.', true);
     return;
   }
   try {
     showBanner('Looking for Bluetooth devices…');
-    // List every nearby device; the app works out what each one sends after connecting
-    const device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: Object.values(SVC) });
+    const device = await navigator.bluetooth.requestDevice(showAll === true
+      ? { acceptAllDevices: true, optionalServices: Object.values(SVC) }
+      : { filters: DEVICE_FILTERS, optionalServices: Object.values(SVC) });
     await attach(device);
   } catch (e) {
-    showBanner(e.name === 'NotFoundError' ? 'No device picked. Pedal to wake the trainer (or check the Fitbit is sharing), then try again.'
+    showBanner(e.name === 'NotFoundError' ? 'No device picked. Pedal to wake the trainer, or turn on heart rate broadcast on your watch, then try again.'
                                           : 'Bluetooth: ' + e.name + ': ' + e.message, true);
   }
 }
@@ -277,7 +287,7 @@ async function attach(device) {
   }
   if (!kinds.length) {
     device.gatt.disconnect();
-    throw new Error(`${name} doesn't send power, cadence or heart rate. (Fitbit Air: turn on Share heart rate → "Always visible" in Google Health, then try again.)`);
+    throw new Error(`${name} doesn't send power, cadence or heart rate. (For a watch, turn on heart rate broadcast first, then try again.)`);
   }
   let entry = devices.find(d => d.device === device);
   if (!entry) {
@@ -479,7 +489,8 @@ function openSummary() {
 
 $('btnSensors').onclick = () => { renderDevices(); openSheet('sheetSensors'); };
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = closeSheets);
-$('btnConnect').onclick = connectSensor;
+$('btnConnect').onclick = () => connectSensor(false);
+$('lnkShowAll').onclick = e => { e.preventDefault(); connectSensor(true); };
 // Free path: save the ride file, then open Strava's upload page in a new tab
 $('btnSend').onclick = async () => {
   const st = $('uploadStatus');
