@@ -83,16 +83,41 @@
   .hist .what { flex: 1; color: var(--muted); }
   .hist button { background: none; border: none; color: var(--muted); font-size: 18px; padding: 4px 8px; }
   h3.sec { margin: 22px 0 4px; font-size: 16px; }
+  .ftp { background: var(--card); border: 2px solid var(--accent); border-radius: 16px; padding: 12px 14px; margin-bottom: 10px; }
+  .ftp .row1 { display: flex; justify-content: space-between; align-items: baseline; }
+  .ftp .stage { font-size: 13px; font-weight: 700; letter-spacing: .06em; color: var(--accent); }
+  .ftp .next { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .ftp .target { font-size: 44px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .ftp .target small { font-size: 15px; color: var(--muted); font-weight: 500; margin-left: 4px; }
+  .ftp .hint { font-size: 14px; font-weight: 600; }
+  .ftp .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin: 8px 0; }
+  .ftp .bar div { height: 100%; background: var(--accent); width: 0; transition: width .9s linear; }
+  .ftp .end { margin-top: 8px; width: 100%; height: 44px; font-size: 15px; }
+  .ftp-big { text-align: center; margin: 18px 0 6px; }
+  .ftp-big .val { font-size: 72px; color: var(--accent); }
+  table.zones { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; margin-top: 8px; }
+  table.zones td { padding: 9px 4px; border-top: 1px solid var(--line); }
+  table.zones td:last-child { text-align: right; font-weight: 600; }
+  table.zones .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; }
 </style>
 </head>
 <body>
 
 <header>
   <button class="rider-btn" id="btnRider">Noah<small>▾</small></button>
+  <button class="icon-btn" id="btnFtp">FTP test</button>
   <button class="icon-btn" id="btnSensors">Sensors</button>
 </header>
 
 <div id="banner" class="banner" hidden></div>
+
+<div class="ftp" id="ftpPanel" hidden>
+  <div class="row1"><span class="stage" id="ftpStage">WARM-UP</span><span class="next" id="ftpNext"></span></div>
+  <div class="target"><span id="ftpTarget">0</span><small>W target</small></div>
+  <div class="bar"><div id="ftpBar"></div></div>
+  <div class="hint" id="ftpHint"></div>
+  <button class="big alt end" id="btnFtpEnd">I'm done, end test</button>
+</div>
 
 <div class="card time">
   <div class="label">TIME</div>
@@ -131,6 +156,35 @@
     <b>Fitbit Air:</b> turn on Google Health → Fitbit Air → <b>Share heart rate</b> → <b>Always visible</b>.</p>
 </section>
 
+
+<!-- FTP test sheets -->
+<section class="sheet" id="sheetFtp">
+  <header><h2>FTP ramp test</h2><button class="icon-btn" data-close>Cancel</button></header>
+  <p class="note" id="ftpCurrent"></p>
+  <p>The target goes up every minute until you can't hold it. Your FTP is <b>75% of your best 1-minute power</b>.</p>
+  <ol class="note" style="padding-left:18px;font-size:14px;line-height:1.6">
+    <li>5-minute easy warm-up.</li>
+    <li>Then the target rises by the step below every minute.</li>
+    <li>Use your gears and effort to match the target. The T100 can't set the resistance for you.</li>
+    <li>Keep going until you can't hold the target. The test ends by itself if your power drops off, or tap <b>I'm done</b>.</li>
+  </ol>
+  <label class="field">Start power (W) <input id="inFtpStart" type="number" inputmode="numeric" min="40" max="300" value="100"></label>
+  <label class="field">Step every minute (W) <input id="inFtpStep" type="number" inputmode="numeric" min="5" max="50" value="20"></label>
+  <div class="stack"><button class="big" id="btnFtpGo">Start FTP test</button></div>
+</section>
+
+<section class="sheet" id="sheetFtpResult">
+  <header><h2>FTP result</h2></header>
+  <div class="ftp-big"><div class="label" id="ftpResRider">YOUR FTP</div><div class="val" id="ftpResVal">0<small>W</small></div>
+    <div class="sub" id="ftpResSub"></div></div>
+  <div id="ftpResRows"></div>
+  <h3 class="sec">Training zones</h3>
+  <table class="zones" id="ftpZones"></table>
+  <div class="stack">
+    <button class="big" id="btnFtpCool">Keep riding (cool down)</button>
+    <button class="big alt" id="btnFtpFinish">Finish ride</button>
+  </div>
+</section>
 
 <!-- Riders sheet -->
 <section class="sheet" id="sheetRiders">
@@ -376,7 +430,9 @@ function pauseRide() {
   tick(); clearInterval(ride.timer);
   ride.activeMs += Date.now() - ride.resumedAt; ride.state = 'paused'; render();
 }
-function finishRide() { ride.state = 'finished'; keepAwake(false); openSummary(); render(); }
+function finishRide() {
+  if (ftp.active) { endFtp(); if ($('sheetFtpResult').classList.contains('open')) return; }   // show the FTP result first
+  ride.state = 'finished'; keepAwake(false); openSummary(); render(); }
 function tick() {
   if (ride.state !== 'riding') return;
   const now = Date.now(), dt = Math.min((now - ride.lastTick) / 1000, 5); // cap gaps
@@ -388,6 +444,7 @@ function tick() {
   ride.maxPower = Math.max(ride.maxPower, live.power);
   ride.maxHr = Math.max(ride.maxHr, live.hr);
   ride.samples.push({ t: new Date(now), a: ride.activeSec, p: live.power, c: live.cadence, s: live.speed, h: live.hr, d: ride.dist });
+  ftpTick();
   render();
 }
 const avg = {
@@ -552,7 +609,7 @@ function applyRider() {
 function renderRiders() {
   $('riderList').innerHTML = RIDER_IDS.map(id => { const r = riders[id]; return `
     <div class="rider ${id === current ? 'sel' : ''}">
-      <h3>${r.name}</h3>
+      <h3>${r.name}<span class="sub">${r.ftp ? `FTP ${r.ftp} W${r.kg ? ' · ' + (r.ftp / r.kg).toFixed(2) + ' W/kg' : ''}` : 'no FTP yet'}</span></h3>
       <label class="field">Weight (kg)
         <input type="number" inputmode="decimal" min="30" max="200" data-kg="${id}" value="${r.kg ?? ''}" placeholder="enter weight"></label>
       <button class="big ${id === current ? '' : 'alt'}" data-pick="${id}" style="width:100%">
@@ -569,6 +626,90 @@ function renderRiders() {
   });
 }
 
+
+// ============================================================ FTP ramp test
+const ftp = { active: false, t0: 0, warm: 300, start: 100, step: 20, lowSince: 0, lastStep: -1 };
+const ZONES = [['Z1 Recovery', 0, .55, '#7f8c8d'], ['Z2 Endurance', .56, .75, '#3498db'], ['Z3 Tempo', .76, .90, '#2ecc71'],
+  ['Z4 Threshold', .91, 1.05, '#f1c40f'], ['Z5 VO2 max', 1.06, 1.20, '#e67e22'], ['Z6 Anaerobic', 1.21, 1.50, '#e74c3c'], ['Z7 Sprint', 1.51, null, '#9b59b6']];
+let audio = null;
+function beep(freq = 880, ms = 180) {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = freq; g.gain.value = 0.15; o.connect(g); g.connect(audio.destination);
+    o.start(); o.stop(audio.currentTime + ms / 1000);
+  } catch {}
+}
+function ftpState() {                      // where are we in the test, based on riding time
+  const t = ride.activeSec - ftp.t0;
+  if (t < ftp.warm) return { phase: 'warm', t, target: Math.round(ftp.start * 0.6 / 5) * 5, left: ftp.warm - t, frac: t / ftp.warm, step: -1 };
+  const r = t - ftp.warm, step = Math.floor(r / 60);
+  return { phase: 'ramp', t, step, target: ftp.start + step * ftp.step, left: 60 - (r % 60), frac: (r % 60) / 60 };
+}
+function startFtp() {
+  ftp.start = Math.min(300, Math.max(40, parseInt($('inFtpStart').value) || 100));
+  ftp.step = Math.min(50, Math.max(5, parseInt($('inFtpStep').value) || 20));
+  beep(660, 1);                             // unlocks sound on iPhone (needs a tap)
+  if (ride.state !== 'riding' && ride.state !== 'paused') { startRide(); if (ride.state !== 'riding') return; }
+  if (ride.state === 'paused') resumeRide();
+  Object.assign(ftp, { active: true, t0: ride.activeSec, lowSince: 0, lastStep: -1 });
+  closeSheets(); renderFtp();
+}
+function ftpTick() {
+  if (!ftp.active) return;
+  const st = ftpState();
+  if (st.phase === 'ramp' && st.step !== ftp.lastStep) { ftp.lastStep = st.step; beep(st.step === 0 ? 1100 : 880); }
+  // Auto-end once the ramp is under way and power stays below half the target for 10 s
+  if (st.phase === 'ramp' && st.step >= 1 && avg3('power') < st.target * 0.5) {
+    ftp.lowSince = ftp.lowSince || Date.now();
+    if (Date.now() - ftp.lowSince > 10000) return endFtp();
+  } else ftp.lowSince = 0;
+  renderFtp();
+}
+function renderFtp() {
+  $('ftpPanel').hidden = !ftp.active;
+  if (!ftp.active) return;
+  const st = ftpState(), p = avg3('power'), mmss = s => `${Math.floor(s / 60)}:${String(Math.ceil(s % 60) % 60).padStart(2, '0')}`;
+  $('ftpStage').textContent = st.phase === 'warm' ? 'WARM-UP' : `STEP ${st.step + 1}`;
+  $('ftpTarget').textContent = st.target;
+  $('ftpNext').textContent = st.phase === 'warm' ? `ramp starts in ${mmss(st.left)}` : `+${ftp.step} W in ${Math.ceil(st.left)} s`;
+  $('ftpBar').style.width = `${Math.min(100, st.frac * 100)}%`;
+  const diff = Math.round(p - st.target), h = $('ftpHint');
+  if (st.phase === 'warm') { h.textContent = 'Spin easy and get loose.'; h.style.color = 'var(--muted)'; }
+  else if (Math.abs(diff) <= 10) { h.textContent = `On target ✓ (${Math.round(p)} W)`; h.style.color = 'var(--ok)'; }
+  else if (diff < 0) { h.textContent = `Push harder: ${-diff} W under (${Math.round(p)} W)`; h.style.color = 'var(--err)'; }
+  else { h.textContent = `${diff} W over, ease off a little (${Math.round(p)} W)`; h.style.color = '#f5b800'; }
+}
+function endFtp() {
+  if (!ftp.active) return;
+  ftp.active = false; renderFtp(); beep(520, 400);
+  const rampStart = ftp.t0 + ftp.warm;
+  const p = ride.samples.filter(s => s.a >= rampStart).map(s => s.p);
+  let best = 0, sum = 0;
+  for (let i = 0; i < p.length; i++) { sum += p[i]; if (i >= 60) sum -= p[i - 60]; if (i >= 59) best = Math.max(best, sum / 60); }
+  if (!best) { showBanner('FTP test ended before the ramp had a full minute, so there\'s no result.', true); return; }
+  const value = Math.round(best * 0.75), kg = rider().kg;
+  rider().ftp = value; rider().ftpDate = new Date().toISOString(); saveRiders();
+  $('ftpResRider').textContent = `${rider().name.toUpperCase()}'S FTP`;
+  $('ftpResVal').innerHTML = `${value}<small>W</small>`;
+  $('ftpResSub').textContent = kg ? `${(value / kg).toFixed(2)} W/kg at ${kg} kg · saved to ${rider().name}'s profile` : '';
+  $('ftpResRows').innerHTML = [['Best 1-minute power', `${Math.round(best)} W`], ['Time on the ramp', fmt(p.length)],
+    ['Max power', `${Math.max(0, ...p)} W`]]
+    .map(([k, v]) => `<div class="row"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('');
+  $('ftpZones').innerHTML = ZONES.map(([n, lo, hi, c]) => `<tr><td><span class="sw" style="background:${c}"></span>${n}</td>
+    <td>${hi === null ? `${Math.round(lo * value)}+ W` : `${Math.round(lo * value)}–${Math.round(hi * value)} W`}</td></tr>`).join('');
+  openSheet('sheetFtpResult');
+}
+$('btnFtp').onclick = () => {
+  const r = rider();
+  $('ftpCurrent').textContent = r.ftp ? `${r.name}'s last FTP: ${r.ftp} W${r.kg ? ` (${(r.ftp / r.kg).toFixed(2)} W/kg)` : ''}, ${new Date(r.ftpDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : `Testing as ${r.name}. Tap the name at the top to switch rider.`;
+  if (ftp.active) return showBanner('An FTP test is already running.');
+  openSheet('sheetFtp');
+};
+$('btnFtpGo').onclick = startFtp;
+$('btnFtpEnd').onclick = endFtp;
+$('btnFtpCool').onclick = closeSheets;
+$('btnFtpFinish').onclick = () => { closeSheets(); if (ride.state === 'riding') pauseRide(); finishRide(); };
 $('btnRider').onclick = () => { renderRiders(); openSheet('sheetRiders'); };
 applyRider();
 render();
