@@ -40,9 +40,9 @@ Tap **FTP test** at the top to measure FTP, the power you could hold for about a
 1. Pick the rider first by tapping the name at the top left.
 2. Set the start power (default 100 W) and the step (default +20 W every minute), then tap **Start FTP test**.
 3. After a 5-minute easy warm-up, the target rises every minute with a beep. Use your gears and effort to match it, because the T100 can't change the resistance for you.
-4. Keep going until you can't hold the target. The test ends by itself if your power drops below half the target for 10 seconds, or tap **End test**. Tap **Skip warm-up** to go straight to the ramp.
+4. Keep going until you can't hold the target. The test ends by itself if you stay more than 10 W under the target for 10 seconds in a row. The first 10 seconds of each step don't count, so you have time to shift up. You can also tap **End test**. Tap **Skip warm-up** to go straight to the ramp.
 
-Your FTP is 75% of your best 1-minute power. The result shows W/kg and your 7 training zones, and it's saved to the rider's profile. Then cool down, finish, and send the ride to Strava as usual.
+Your FTP is 75% of your best 1-minute power, and the app reads it out loud when the test ends. If the test ends within the first minute of the ramp, the app uses your best shorter stretch instead and marks the result as a rough estimate. The result shows W/kg and your 7 training zones, and it's saved to the rider's profile. Then cool down, finish, and send the ride to Strava as usual.
 
 ## Sending a ride to Strava
 

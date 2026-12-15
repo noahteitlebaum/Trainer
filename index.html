@@ -167,7 +167,7 @@
     <li>5-minute easy warm-up.</li>
     <li>Then the target rises by the step below every minute.</li>
     <li>Use your gears and effort to match the target. The T100 can't set the resistance for you.</li>
-    <li>Keep going until you can't hold the target. The test ends by itself if your power drops off, or tap <b>End test</b>. You can skip the warm-up if you're already warm.</li>
+    <li>Keep going until you can't hold the target. The test ends by itself if you stay under the target for 10 seconds (you get 10 seconds at the start of each step to catch up), or tap <b>End test</b>. You can skip the warm-up if you're already warm.</li>
   </ol>
   <label class="field">Start power (W) <input id="inFtpStart" type="number" inputmode="numeric" min="40" max="300" value="100"></label>
   <label class="field">Step every minute (W) <input id="inFtpStep" type="number" inputmode="numeric" min="5" max="50" value="20"></label>
@@ -629,6 +629,7 @@ function renderRiders() {
 
 
 // ============================================================ FTP ramp test
+const FTP_MARGIN_W = 10, FTP_FAIL_S = 10, FTP_GRACE_S = 10;   // auto-end rules
 const ftp = { active: false, t0: 0, warm: 300, start: 100, step: 20, lowSince: 0, lastStep: -1 };
 const ZONES = [['Z1 Recovery', 0, .55, '#7f8c8d'], ['Z2 Endurance', .56, .75, '#3498db'], ['Z3 Tempo', .76, .90, '#2ecc71'],
   ['Z4 Threshold', .91, 1.05, '#f1c40f'], ['Z5 VO2 max', 1.06, 1.20, '#e67e22'], ['Z6 Anaerobic', 1.21, 1.50, '#e74c3c'], ['Z7 Sprint', 1.51, null, '#9b59b6']];
@@ -641,6 +642,9 @@ function beep(freq = 880, ms = 180) {
     o.start(); o.stop(audio.currentTime + ms / 1000);
   } catch {}
 }
+function say(text) {                       // spoken announcement
+  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = 1; speechSynthesis.speak(u); } catch {}
+}
 function ftpState() {                      // where are we in the test, based on riding time
   const t = ride.activeSec - ftp.t0;
   if (t < ftp.warm) return { phase: 'warm', t, target: Math.round(ftp.start * 0.6 / 5) * 5, left: ftp.warm - t, frac: t / ftp.warm, step: -1 };
@@ -650,7 +654,8 @@ function ftpState() {                      // where are we in the test, based on
 function startFtp() {
   ftp.start = Math.min(300, Math.max(40, parseInt($('inFtpStart').value) || 100));
   ftp.step = Math.min(50, Math.max(5, parseInt($('inFtpStep').value) || 20));
-  beep(660, 1);                             // unlocks sound on iPhone (needs a tap)
+  beep(660, 1);                             // unlocks sound and speech on iPhone (needs a tap)
+  try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch {}
   if (ride.state !== 'riding' && ride.state !== 'paused') { startRide(); if (ride.state !== 'riding') return; }
   if (ride.state === 'paused') resumeRide();
   Object.assign(ftp, { active: true, t0: ride.activeSec, lowSince: 0, lastStep: -1 });
@@ -660,10 +665,12 @@ function ftpTick() {
   if (!ftp.active) return;
   const st = ftpState();
   if (st.phase === 'ramp' && st.step !== ftp.lastStep) { ftp.lastStep = st.step; beep(st.step === 0 ? 1100 : 880); }
-  // Auto-end once the ramp is under way and power stays below half the target for 10 s
-  if (st.phase === 'ramp' && st.step >= 1 && avg3('power') < st.target * 0.5) {
+  // Auto-end: power under the target (minus a small margin) for 10 s in a row.
+  // The first 10 s of each step don't count, so there's time to shift up.
+  const inGrace = st.phase === 'ramp' && 60 - st.left < FTP_GRACE_S;
+  if (st.phase === 'ramp' && !inGrace && avg3('power') < st.target - FTP_MARGIN_W) {
     ftp.lowSince = ftp.lowSince || Date.now();
-    if (Date.now() - ftp.lowSince > 10000) return endFtp();
+    if (Date.now() - ftp.lowSince >= FTP_FAIL_S * 1000) return endFtp();
   } else ftp.lowSince = 0;
   renderFtp();
 }
@@ -679,6 +686,10 @@ function renderFtp() {
   const diff = Math.round(p - st.target), h = $('ftpHint');
   if (st.phase === 'warm') { h.textContent = 'Spin easy and get loose.'; h.style.color = 'var(--muted)'; }
   else if (Math.abs(diff) <= 10) { h.textContent = `On target ✓ (${Math.round(p)} W)`; h.style.color = 'var(--ok)'; }
+  else if (ftp.lowSince) {
+    const left = Math.max(0, FTP_FAIL_S - Math.floor((Date.now() - ftp.lowSince) / 1000));
+    h.textContent = `Below target! Test ends in ${left} s (${Math.round(p)} W)`; h.style.color = 'var(--err)';
+  }
   else if (diff < 0) { h.textContent = `Push harder: ${-diff} W under (${Math.round(p)} W)`; h.style.color = 'var(--err)'; }
   else { h.textContent = `${diff} W over, ease off a little (${Math.round(p)} W)`; h.style.color = '#f5b800'; }
 }
@@ -686,16 +697,22 @@ function endFtp() {
   if (!ftp.active) return;
   ftp.active = false; renderFtp(); beep(520, 400);
   const rampStart = ftp.t0 + ftp.warm;
-  const p = ride.samples.filter(s => s.a >= rampStart).map(s => s.p);
+  // Best 1-minute power on the ramp. If the test ended within the first minute,
+  // use the best stretch available (including the warm-up), so there's always a result.
+  let p = ride.samples.filter(s => s.a >= rampStart).map(s => s.p);
+  if (p.length < 60) p = ride.samples.filter(s => s.a >= ftp.t0).map(s => s.p);
+  const w = Math.min(60, p.length);
+  if (w < 5) { showBanner('The FTP test ended too early to give a result.', true); say('Test ended. Not enough data for a result.'); return; }
   let best = 0, sum = 0;
-  for (let i = 0; i < p.length; i++) { sum += p[i]; if (i >= 60) sum -= p[i - 60]; if (i >= 59) best = Math.max(best, sum / 60); }
-  if (!best) { showBanner('FTP test ended before the ramp had a full minute, so there\'s no result.', true); return; }
-  const value = Math.round(best * 0.75), kg = rider().kg;
+  for (let i = 0; i < p.length; i++) { sum += p[i]; if (i >= w) sum -= p[i - w]; if (i >= w - 1) best = Math.max(best, sum / w); }
+  const value = Math.round(best * 0.75), kg = rider().kg, short = w < 60;
   rider().ftp = value; rider().ftpDate = new Date().toISOString(); saveRiders();
   $('ftpResRider').textContent = `${rider().name.toUpperCase()}'S FTP`;
   $('ftpResVal').innerHTML = `${value}<small>W</small>`;
-  $('ftpResSub').textContent = kg ? `${(value / kg).toFixed(2)} W/kg at ${kg} kg · saved to ${rider().name}'s profile` : '';
-  $('ftpResRows').innerHTML = [['Best 1-minute power', `${Math.round(best)} W`], ['Time on the ramp', fmt(p.length)],
+  $('ftpResSub').textContent = (kg ? `${(value / kg).toFixed(2)} W/kg at ${kg} kg · saved to ${rider().name}'s profile` : '')
+    + (short ? ' · very short test, so this is only a rough estimate' : '');
+  say(`Test complete. ${rider().name}, your F T P is ${value} watts.` + (kg ? ` That's ${(value / kg).toFixed(1)} watts per kilo.` : ''));
+  $('ftpResRows').innerHTML = [[short ? `Best ${w}-second power` : 'Best 1-minute power', `${Math.round(best)} W`], ['Time on the ramp', fmt(p.length)],
     ['Max power', `${Math.max(0, ...p)} W`]]
     .map(([k, v]) => `<div class="row"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('');
   $('ftpZones').innerHTML = ZONES.map(([n, lo, hi, c]) => `<tr><td><span class="sw" style="background:${c}"></span>${n}</td>
