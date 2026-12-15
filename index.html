@@ -116,7 +116,8 @@
   <div class="target"><span id="ftpTarget">0</span><small>W target</small></div>
   <div class="bar"><div id="ftpBar"></div></div>
   <div class="hint" id="ftpHint"></div>
-  <button class="big alt end" id="btnFtpEnd">I'm done, end test</button>
+  <button class="big alt end" id="btnFtpSkip">Skip warm-up</button>
+  <button class="big alt end" id="btnFtpEnd">End test</button>
 </div>
 
 <div class="card time">
@@ -166,7 +167,7 @@
     <li>5-minute easy warm-up.</li>
     <li>Then the target rises by the step below every minute.</li>
     <li>Use your gears and effort to match the target. The T100 can't set the resistance for you.</li>
-    <li>Keep going until you can't hold the target. The test ends by itself if your power drops off, or tap <b>I'm done</b>.</li>
+    <li>Keep going until you can't hold the target. The test ends by itself if your power drops off, or tap <b>End test</b>. You can skip the warm-up if you're already warm.</li>
   </ol>
   <label class="field">Start power (W) <input id="inFtpStart" type="number" inputmode="numeric" min="40" max="300" value="100"></label>
   <label class="field">Step every minute (W) <input id="inFtpStep" type="number" inputmode="numeric" min="5" max="50" value="20"></label>
@@ -671,6 +672,7 @@ function renderFtp() {
   if (!ftp.active) return;
   const st = ftpState(), p = avg3('power'), mmss = s => `${Math.floor(s / 60)}:${String(Math.ceil(s % 60) % 60).padStart(2, '0')}`;
   $('ftpStage').textContent = st.phase === 'warm' ? 'WARM-UP' : `STEP ${st.step + 1}`;
+  $('btnFtpSkip').hidden = st.phase !== 'warm';
   $('ftpTarget').textContent = st.target;
   $('ftpNext').textContent = st.phase === 'warm' ? `ramp starts in ${mmss(st.left)}` : `+${ftp.step} W in ${Math.ceil(st.left)} s`;
   $('ftpBar').style.width = `${Math.min(100, st.frac * 100)}%`;
@@ -708,6 +710,10 @@ $('btnFtp').onclick = () => {
 };
 $('btnFtpGo').onclick = startFtp;
 $('btnFtpEnd').onclick = endFtp;
+$('btnFtpSkip').onclick = () => {           // jump straight to step 1 of the ramp
+  if (ride.state === 'paused') resumeRide();
+  ftp.t0 = ride.activeSec - ftp.warm; renderFtp();
+};
 $('btnFtpCool').onclick = closeSheets;
 $('btnFtpFinish').onclick = () => { closeSheets(); if (ride.state === 'riding') pauseRide(); finishRide(); };
 $('btnRider').onclick = () => { renderRiders(); openSheet('sheetRiders'); };
