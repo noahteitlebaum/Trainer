@@ -33,6 +33,8 @@ To update the app, upload a new `index.html` to the repository and reload the pa
 4. Tap the name at the top left to choose who's riding.
 5. Tap **Start ride**, then **Pause** and **Finish** when you're done.
 
+Tap **Hide time & distance** under the tiles if you'd rather not watch the clock. The ride still records both, and the summary shows them at the end.
+
 ## FTP ramp test
 
 Tap **FTP test** at the top to measure FTP, the power you could hold for about an hour.

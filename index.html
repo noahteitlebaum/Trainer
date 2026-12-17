@@ -138,7 +138,8 @@
   <div class="card"><div class="label">CALORIES</div>
     <div class="val"><span id="vKcal">0</span><small>kcal</small></div><div class="sub" id="sKcal"></div></div>
 </div>
-<div class="sub" style="text-align:center;margin-bottom:8px">Power, cadence, speed and heart rate show 3-second averages</div>
+<div class="sub" style="text-align:center;margin-bottom:8px">Power, cadence, speed and heart rate show 3-second averages ·
+  <a href="#" id="lnkHide">Hide time &amp; distance</a></div>
 <div class="controls" id="controls"></div>
 
 <!-- Sensors sheet -->
@@ -486,15 +487,17 @@ const fmt = s => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60)
   const p = n => String(n).padStart(2, '0'); return h ? `${h}:${p(m)}:${p(x)}` : `${p(m)}:${p(x)}`; };
 
 function render() {
-  $('vTime').textContent = fmt(ride.elapsed);
+  const hide = settings.hideProgress;
+  $('vTime').textContent = hide ? '––:––' : fmt(ride.elapsed);
+  $('lnkHide').textContent = hide ? 'Show time & distance' : 'Hide time & distance';
   $('vPower').textContent = Math.round(avg3('power'));
   $('sPower').textContent = ride.elapsed ? `avg ${Math.round(avg.power())} W` : '';
   $('vCad').textContent = live.hasCadence ? Math.round(avg3('cadence')) : '--';
   $('sCad').textContent = live.hasCadence ? (ride.elapsed ? `avg ${Math.round(avg.cadence())}` : '') : 'needs cadence sensor';
   $('vSpeed').textContent = avg3('speed').toFixed(1);
   $('sSpeed').textContent = live.speedEstimated ? 'estimated from watts' : `avg ${avg.speed().toFixed(1)}`;
-  $('vDist').textContent = (ride.dist / 1000).toFixed(2);
-  $('sDist').textContent = ride.elapsed ? `avg ${avg.speed().toFixed(1)} km/h` : '';
+  $('vDist').textContent = hide ? '–.––' : (ride.dist / 1000).toFixed(2);
+  $('sDist').textContent = hide ? 'hidden' : ride.elapsed ? `avg ${avg.speed().toFixed(1)} km/h` : '';
   $('vHr').textContent = live.hasHr ? Math.round(avg3('hr')) || '--' : '--';
   $('sHr').textContent = live.hasHr ? (ride.maxHr ? `avg ${Math.round(avg.hr())} · max ${ride.maxHr}` : '') : 'connect HR monitor';
   $('vKcal').textContent = Math.round(ride.joules / 1000);
@@ -733,6 +736,9 @@ $('btnFtpSkip').onclick = () => {           // jump straight to step 1 of the ra
 };
 $('btnFtpCool').onclick = closeSheets;
 $('btnFtpFinish').onclick = () => { closeSheets(); if (ride.state === 'riding') pauseRide(); finishRide(); };
+// Hide time & distance so you don't watch the clock (still recorded; shown in the summary)
+settings.hideProgress = store.get('hideProgress', false);
+$('lnkHide').onclick = e => { e.preventDefault(); settings.hideProgress = !settings.hideProgress; store.set('hideProgress', settings.hideProgress); render(); };
 $('btnRider').onclick = () => { renderRiders(); openSheet('sheetRiders'); };
 applyRider();
 render();
